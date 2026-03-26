@@ -1,0 +1,52 @@
+version: 0.2
+
+env:
+  shell: bash
+  variables:
+    PROJECT_PREFIX: onii-video
+    AMI_SSM_PARAMETER: /onii-video/dev/worker/ami-id
+    INSTANCE_TYPE: g4dn.xlarge
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.11
+    commands:
+      - set -euo pipefail
+      - echo "[install] Installing packer"
+      - PACKER_VERSION=1.11.2
+      - curl -sSLo packer.zip "https://releases.hashicorp.com/packer/${PACKER_VERSION}/packer_${PACKER_VERSION}_linux_amd64.zip"
+      - unzip -o packer.zip
+      - mv packer /usr/local/bin/packer
+      - chmod +x /usr/local/bin/packer
+      - packer version
+  pre_build:
+    commands:
+      - set -euo pipefail
+      - cd ami-factory/packer
+      - packer init .
+      - |
+        if [[ -n "${BASE_AMI_ID:-}" ]]; then
+          packer validate -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" -var "base_ami_id=${BASE_AMI_ID}" .
+        else
+          packer validate -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" .
+        fi
+  build:
+    commands:
+      - set -euo pipefail
+      - cd ami-factory/packer
+      - |
+        if [[ -n "${BASE_AMI_ID:-}" ]]; then
+          packer build -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" -var "base_ami_id=${BASE_AMI_ID}" .
+        else
+          packer build -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" .
+        fi
+      - AMI_ID="$(jq -r '.builds[-1].artifact_id' packer-manifest.json | awk -F: '{print $2}')"
+      - test -n "${AMI_ID}" && test "${AMI_ID}" != "null"
+      - echo "Built AMI: ${AMI_ID}"
+      - aws ssm put-parameter --name "${AMI_SSM_PARAMETER}" --type String --value "${AMI_ID}" --overwrite --region "${AWS_REGION}"
+      - echo "Published AMI to SSM: ${AMI_SSM_PARAMETER}"
+
+artifacts:
+  files:
+    - ami-factory/packer/packer-manifest.json

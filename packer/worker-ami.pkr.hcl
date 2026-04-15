@@ -27,6 +27,30 @@ variable "base_ami_id" {
   default = ""
 }
 
+variable "worker_repo" {
+  type        = string
+  description = "Git clone URL for the worker application baked into the AMI"
+  default     = "https://github.com/raphaelbaldini/onii-video-analytics-worker.git"
+}
+
+variable "worker_version" {
+  type        = string
+  description = "Branch name or full/short commit SHA to checkout when baking the AMI"
+  default     = "main"
+}
+
+variable "worker_env_ssm_parameter" {
+  type        = string
+  description = "Optional: SSM parameter name whose value is the full worker dotenv file (KEY=value lines). If set, takes precedence over worker_env_ssm_path."
+  default     = ""
+}
+
+variable "worker_env_ssm_path" {
+  type        = string
+  description = "SSM path prefix for get-parameters-by-path; last path segment of each parameter name becomes the env var name."
+  default     = ""
+}
+
 locals {
   ami_name = "${var.project_prefix}-worker-${formatdate("YYYYMMDD-hhmmss", timestamp())}"
 }
@@ -59,6 +83,27 @@ source "amazon-ebs" "worker" {
     Role        = "video-worker"
     ManagedBy   = "packer"
   }
+
+  # Allow bootstrap to read worker env from SSM during the bake (SecureString needs KMS decrypt).
+  temporary_iam_instance_profile_policy_document {
+    Version = "2012-10-17"
+    Statement {
+      Effect = "Allow"
+      Action = [
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath",
+      ]
+      Resource = ["*"]
+    }
+    Statement {
+      Effect = "Allow"
+      Action = [
+        "kms:Decrypt",
+      ]
+      Resource = ["*"]
+    }
+  }
 }
 
 build {
@@ -66,6 +111,13 @@ build {
   sources = ["source.amazon-ebs.worker"]
 
   provisioner "shell" {
+    environment_vars = [
+      "AWS_DEFAULT_REGION=${var.aws_region}",
+      "WORKER_REPO=${var.worker_repo}",
+      "WORKER_VERSION=${var.worker_version}",
+      "WORKER_ENV_SSM_PARAMETER=${var.worker_env_ssm_parameter}",
+      "WORKER_ENV_SSM_PATH=${var.worker_env_ssm_path}",
+    ]
     script = "../scripts/bootstrap_worker.sh"
   }
 

@@ -30,6 +30,13 @@ This folder can live here temporarily, but recommended long-term home is a separ
 - `AMI_SSM_PARAMETER` (example: `/onii-video/dev/worker/ami-id`)
 - `BASE_AMI_ID` (optional; explicit base AMI)
 - `INSTANCE_TYPE` (optional; default `g4dn.xlarge`)
+- `WORKER_VERSION` (optional; branch or commit SHA baked into the AMI — default `main`; GitHub Actions sets this to the worker commit SHA)
+- `WORKER_REPO` (optional; git URL for the worker app — default public GitHub URL in `buildspec.yml`)
+- `WORKER_ENV_SSM_PARAMETER` / `WORKER_ENV_SSM_PATH` (optional; how bootstrap loads worker env from SSM — see [docs/worker-ssm-environment.md](docs/worker-ssm-environment.md))
+
+## Trigger AMI build from the worker repo (isolated repos)
+
+The worker repository includes a workflow that calls `codebuild:StartBuild` with `WORKER_VERSION` pinned to the pushed commit. Set up IAM OIDC and GitHub secrets/variables as described in [docs/github-oidc-codebuild.md](docs/github-oidc-codebuild.md).
 
 ## Notes
 

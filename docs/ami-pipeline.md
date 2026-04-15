@@ -8,8 +8,8 @@ Produce immutable, versioned GPU worker AMIs and promote them safely to environm
 
 ## Pipeline Components
 
-- Source: worker-image repository (`packer/`, bootstrap scripts, validation tests)
-- CodePipeline: release orchestration
+- Source: AMI factory repository (`packer/`, bootstrap scripts, validation tests)
+- CodePipeline (optional): release orchestration
 - CodeBuild: run packer build and tests
 - AWS account image sharing (optional): for multi-account promotion
 - SSM Parameter Store: environment AMI pointer
@@ -17,12 +17,14 @@ Produce immutable, versioned GPU worker AMIs and promote them safely to environm
 ## Suggested Stages
 
 1. **Source**
-   - Trigger on main branch or tagged release.
+   - Trigger on main branch or tagged release of the **AMI factory** repo (CodeBuild source), **or**
+   - Trigger from the **worker** repo: on push to `main` (filtered paths), GitHub Actions assumes an IAM role (OIDC) and runs `codebuild:StartBuild` with `WORKER_VERSION=${GITHUB_SHA}`. See [github-oidc-codebuild.md](github-oidc-codebuild.md).
 2. **BuildImage**
    - Run Packer to create AMI with:
      - NVIDIA drivers / CUDA runtime
      - Docker + NVIDIA runtime
      - video worker runtime prerequisites
+   - Worker **runtime env** (queues, tables, models, etc.) is loaded from **SSM Parameter Store** during bake and written to `/etc/video-worker/env` (see [worker-ssm-environment.md](worker-ssm-environment.md)).
 3. **SmokeTest**
    - Launch temporary EC2 from new AMI.
    - Validate:

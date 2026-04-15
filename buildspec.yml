@@ -6,6 +6,12 @@ env:
     PROJECT_PREFIX: onii-video
     AMI_SSM_PARAMETER: /onii-video/dev/worker/ami-id
     INSTANCE_TYPE: g4dn.xlarge
+    # Set by GitHub Actions (commit SHA) or CodeBuild console; default bakes main.
+    WORKER_VERSION: main
+    WORKER_REPO: https://github.com/raphaelbaldini/onii-video-analytics-worker.git
+    # Leave empty to default WORKER_ENV_SSM_PATH to /${PROJECT_PREFIX}/dev/worker/env at build time.
+    WORKER_ENV_SSM_PARAMETER: ""
+    WORKER_ENV_SSM_PATH: ""
 
 phases:
   install:
@@ -23,23 +29,49 @@ phases:
   pre_build:
     commands:
       - set -euo pipefail
-      - cd ami-factory/packer
+      - cd packer
       - packer init .
       - |
+        set -euo pipefail
+        if [[ -z "${WORKER_ENV_SSM_PARAMETER:-}" && -z "${WORKER_ENV_SSM_PATH:-}" ]]; then
+          export WORKER_ENV_SSM_PATH="/${PROJECT_PREFIX}/dev/worker/env"
+        fi
+        common_vars=(
+          "-var" "aws_region=${AWS_REGION}"
+          "-var" "project_prefix=${PROJECT_PREFIX}"
+          "-var" "instance_type=${INSTANCE_TYPE}"
+          "-var" "worker_repo=${WORKER_REPO}"
+          "-var" "worker_version=${WORKER_VERSION}"
+          "-var" "worker_env_ssm_parameter=${WORKER_ENV_SSM_PARAMETER:-}"
+          "-var" "worker_env_ssm_path=${WORKER_ENV_SSM_PATH:-}"
+        )
         if [[ -n "${BASE_AMI_ID:-}" ]]; then
-          packer validate -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" -var "base_ami_id=${BASE_AMI_ID}" .
+          packer validate "${common_vars[@]}" -var "base_ami_id=${BASE_AMI_ID}" .
         else
-          packer validate -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" .
+          packer validate "${common_vars[@]}" .
         fi
   build:
     commands:
       - set -euo pipefail
-      - cd ami-factory/packer
+      - cd packer
       - |
+        set -euo pipefail
+        if [[ -z "${WORKER_ENV_SSM_PARAMETER:-}" && -z "${WORKER_ENV_SSM_PATH:-}" ]]; then
+          export WORKER_ENV_SSM_PATH="/${PROJECT_PREFIX}/dev/worker/env"
+        fi
+        common_vars=(
+          "-var" "aws_region=${AWS_REGION}"
+          "-var" "project_prefix=${PROJECT_PREFIX}"
+          "-var" "instance_type=${INSTANCE_TYPE}"
+          "-var" "worker_repo=${WORKER_REPO}"
+          "-var" "worker_version=${WORKER_VERSION}"
+          "-var" "worker_env_ssm_parameter=${WORKER_ENV_SSM_PARAMETER:-}"
+          "-var" "worker_env_ssm_path=${WORKER_ENV_SSM_PATH:-}"
+        )
         if [[ -n "${BASE_AMI_ID:-}" ]]; then
-          packer build -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" -var "base_ami_id=${BASE_AMI_ID}" .
+          packer build "${common_vars[@]}" -var "base_ami_id=${BASE_AMI_ID}" .
         else
-          packer build -var "aws_region=${AWS_REGION}" -var "project_prefix=${PROJECT_PREFIX}" -var "instance_type=${INSTANCE_TYPE}" .
+          packer build "${common_vars[@]}" .
         fi
       - AMI_ID="$(jq -r '.builds[-1].artifact_id' packer-manifest.json | awk -F: '{print $2}')"
       - test -n "${AMI_ID}" && test "${AMI_ID}" != "null"
@@ -49,4 +81,4 @@ phases:
 
 artifacts:
   files:
-    - ami-factory/packer/packer-manifest.json
+    - packer/packer-manifest.json
